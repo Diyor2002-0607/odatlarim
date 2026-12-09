@@ -89,7 +89,27 @@ export const safe = fn => async (req, ctx) => {
   }
 };
 
-export const sendText = (chat_id, text) => tg('sendMessage', { chat_id, text, disable_web_page_preview: true });
+export const sendText = (chat_id, text, extra) => tg('sendMessage', { chat_id, text, disable_web_page_preview: true, ...(extra || {}) });
+
+// "Ilovani ochish" tugmasi (faqat shaxsiy chatda ishlaydi).
+export const appButton = (url, text = 'Ilovani ochish') => ({ reply_markup: { inline_keyboard: [[{ text, web_app: { url } }]] } });
+
+// Foydalanuvchining mahalliy vaqti: sana kaliti, hafta kuni (0 = dushanba) va "HH:MM".
+export function local(now, tz, off) {
+  if (tz) {
+    try {
+      const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
+        timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+      }).formatToParts(now).map(x => [x.type, x.value]));
+      const key = `${p.year}-${p.month}-${p.day}`;
+      const wd = (new Date(Date.UTC(+p.year, +p.month - 1, +p.day)).getUTCDay() + 6) % 7;
+      return { key, wd, hm: `${p.hour}:${p.minute}` };
+    } catch {}
+  }
+  const d = new Date(now + (Number(off) || 0) * 60_000);
+  const key = d.toISOString().slice(0, 10);
+  return { key, wd: (d.getUTCDay() + 6) % 7, hm: d.toISOString().slice(11, 16) };
+}
 
 // Telegram xatosini foydalanuvchiga tushunarli matnga aylantirish.
 export function tgErr(j) {
@@ -129,6 +149,8 @@ export async function rateLimit(uid, action, perMinute, minGapMs = 0) {
 }
 
 export const userKey = uid => `u/${uid}`;
+// Ilovaning to'liq ma'lumotlari (bulutli zaxira va qurilmalar orasida sinxronlash).
+export const dataKey = uid => `d/${uid}`;
 
 // Webhook maxfiy kaliti bot tokenidan hosil qilinadi, alohida sozlash shart emas.
 export const webhookSecret = () => createHash('sha256').update('odatlar-webhook:' + token()).digest('hex').slice(0, 48);

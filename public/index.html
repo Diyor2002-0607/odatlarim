@@ -96,6 +96,8 @@ textarea{font:12px/1.4 ui-monospace,monospace;color:var(--tx);background:var(--b
 .g .n[data-d]{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .g .drg{outline:1px solid var(--ac);outline-offset:-1px;position:relative;z-index:3;background-color:var(--sf)}
 html,body{overscroll-behavior:none}.ts{cursor:pointer}
+@media (pointer:coarse){input,select,textarea,.tfb select,.sc select,.nt{font-size:16px}header button{width:42px;height:42px}nav button{padding:7px 0 8px;font-size:11.5px}nav button b{font-size:19px;margin-bottom:1px}.mn button{padding:15px 4px}}
+body{height:var(--tg-viewport-stable-height,100%)}main{-webkit-overflow-scrolling:touch}
 </style>
 </head>
 <body>
@@ -111,10 +113,13 @@ const hk=h=>CL.includes(h.color)?h.color:'blue',hc=h=>'var(--c-'+hk(h)+')';
 const gk=(h,d)=>{if(!h.group||!h.subs)return 0;const c=get(h,d);return c&&c.d?h.subs.filter(z=>c.d[z.id]).length:0};
 const gfull=(h,d)=>!!(h.group&&h.subs&&h.subs.length&&gk(h,d)===h.subs.length);
 const fillP=(h,d)=>cellInfo(h,d).f;
-let S={habits:[],logs:{},notes:{},tasks:[],sessions:[],set:{theme:'dark',focus:25,brk:5},timer:null};
-try{const r=localStorage.getItem('odat2');if(r)S=Object.assign(S,JSON.parse(r))}catch(e){}
-if(!Array.isArray(S.habits))S.habits=[];if(!S.logs||typeof S.logs!=='object'||Array.isArray(S.logs))S.logs={};if(!Array.isArray(S.sessions))S.sessions=[];if(!S.notes||typeof S.notes!=='object'||Array.isArray(S.notes))S.notes={};if(!Array.isArray(S.tasks))S.tasks=[];if(!S.set||typeof S.set!=='object')S.set={theme:'dark',focus:25,brk:5};
-const save=()=>{try{localStorage.setItem('odat2',JSON.stringify(S))}catch(e){}syncR()};
+const isO=v=>!!v&&typeof v==='object'&&!Array.isArray(v);
+function norm(o){const S={habits:[],logs:{},notes:{},tasks:[],sessions:[],set:{theme:'dark',focus:25,brk:5},timer:null};if(isO(o))Object.assign(S,o);
+  if(!Array.isArray(S.habits))S.habits=[];if(!isO(S.logs))S.logs={};if(!Array.isArray(S.sessions))S.sessions=[];if(!isO(S.notes))S.notes={};if(!Array.isArray(S.tasks))S.tasks=[];if(!isO(S.set))S.set={theme:'dark',focus:25,brk:5};if(!isO(S.timer))S.timer=null;return S}
+let S=norm(null);
+try{const r=localStorage.getItem('odat2');if(r)S=norm(JSON.parse(r))}catch(e){}
+const keep=()=>{try{localStorage.setItem('odat2',JSON.stringify(S))}catch(e){}};
+const save=()=>{S.mod=Date.now();keep();syncR();csPush()};
 /* Telegram Mini App */
 const TG=(window.Telegram&&Telegram.WebApp&&Telegram.WebApp.initData)?Telegram.WebApp:null;
 const tgv=v=>!!(TG&&TG.isVersionAtLeast&&TG.isVersionAtLeast(v));
@@ -130,13 +135,36 @@ async function api(p,body){const b=JSON.stringify(Object.assign({initData:TG.ini
   const r=await fetch('/api/'+p,{method:'POST',headers:{'content-type':'application/json'},body:b,keepalive:b.length<60000});
   let j={};try{j=await r.json()}catch(e){}if(!r.ok&&!j.err)j.err='HTTP '+r.status;return j}
 function syncPayload(){const t=today(),k=ds(t),now=Date.now();return{tz:(Intl.DateTimeFormat().resolvedOptions().timeZone)||'',off:-t.getTimezoneOffset(),
-  habits:S.habits.filter(h=>h.time).map(h=>({id:h.id,name:h.name,time:h.time,days:h.days,done:get(h,t)?[k]:[]})),
+  habits:S.habits.filter(h=>h.time).map(h=>({id:h.id,name:h.name,time:h.time,days:h.days,done:marked(h,t)?[k]:[]})),
   tasks:(S.tasks||[]).filter(x=>x.notify&&x.due&&!x.done).map(x=>({id:x.id,title:x.title,at:new Date(x.due).getTime()})).filter(x=>x.at>now-6*3600e3),
   timer:S.timer&&S.timer.endAt?{at:S.timer.endAt,phase:S.timer.phase,name:(S.habits.find(h=>h.id===S.timer.hid)||{}).name||''}:null}}
 function syncR(){if(!TG)return;clearTimeout(SY_T);SY_T=setTimeout(()=>syncNow(false),1200)}
 async function syncNow(force){if(!TG)return;clearTimeout(SY_T);const p=syncPayload(),s=JSON.stringify(p);if(!force&&s===SY_LAST&&SY_ST.ok)return;
   try{const r=await api('sync',{data:p});if(r.ok){SY_LAST=s;SY_ST={ok:true,err:''}}else SY_ST={ok:false,err:r.err||'xato'}}catch(e){SY_ST={ok:false,err:'internet yoʻq'}}
   const e=document.getElementById('ss');if(e)e.textContent=syncTxt()}
+/* bulutli saqlash: barcha maʼlumotlar serverda ham turadi, boshqa qurilmada ochilganda tiklanadi */
+const CS={ready:false,t:null,busy:false,again:false,pullAt:0,last:0,err:''};
+const tzOff=()=>({tz:(Intl.DateTimeFormat().resolvedOptions().timeZone)||'',off:-new Date().getTimezoneOffset()});
+function csPush(){if(!TG||!CS.ready)return;clearTimeout(CS.t);CS.t=setTimeout(csSend,2000)}
+async function csSend(){if(!TG||!CS.ready)return;clearTimeout(CS.t);CS.t=null;if(CS.busy){CS.again=true;return}
+  if(!S.mod)S.mod=Date.now();CS.busy=true;
+  try{const r=await api('data',Object.assign({op:'put',mod:S.mod,state:S},tzOff()));
+    if(r.ok){CS.last=Date.now();CS.err=''}else if(r.conflict&&r.mod>(S.mod||0))adopt(r.data,r.mod,false);else CS.err=r.err||'xato'}
+  catch(e){CS.err='internet yoʻq'}
+  CS.busy=false;csUpd();if(CS.again){CS.again=false;csPush()}}
+const uiBusy=()=>!!($('#md .ov')||$('#fm .dv'));
+function adopt(data,mod,first){if(!isO(data))return;const was=S.habits.length+TK().length;S=norm(data);S.mod=mod;keep();
+  if(DET&&!S.habits.find(h=>h.id===DET)){DET=null;$('#dt').innerHTML=''}if($('#rpv'))$('#rpv').remove();render();
+  if(first&&!was&&(S.habits.length||S.tasks.length))toast('Maʼlumotlaringiz bulutdan tiklandi ✓')}
+async function csPull(first){if(!TG||(!first&&(uiBusy()||Date.now()-CS.pullAt<60000)))return;CS.pullAt=Date.now();
+  try{const r=await api('data',{op:'get'});if(!r.ok){CS.err=r.err||'xato';csUpd();return}
+    CS.ready=true;CS.err='';CS.last=Date.now();
+    if(r.data&&r.mod>(S.mod||0)){if(!uiBusy())adopt(r.data,r.mod,first);else CS.pullAt=0}
+    else if((S.mod||0)>(r.mod||0)||(!r.data&&(S.habits.length||S.tasks.length)))csSend()}
+  catch(e){CS.err='internet yoʻq'}csUpd()}
+const csTxt=()=>CS.err?(CS.err==='auth'?'':'Bulutga saqlab boʻlmadi ('+CS.err+'). Maʼlumotlar telefonda saqlanib turibdi.'):CS.ready?'Maʼlumotlar bulutda saqlanadi ✓ Boshqa telefonda ochsangiz ham tiklanadi.':'Bulut bilan ulanmoqda…';
+function csUpd(){const e=document.getElementById('cs');if(e)e.textContent=csTxt()}
+const marked=(h,d)=>['y','z','x'].includes(cellInfo(h,d).s);
 const syncTxt=()=>SY_ST.ok===null?'Eslatmalar serverga ulanmoqda…':SY_ST.ok?'Eslatmalar serverda ✓ — vaqti kelganda bot xabar yuboradi.':SY_ST.err==='auth'?'Sessiya eskirgan: ilovani yopib, bot orqali qayta oching.':'Eslatmalar serverga yetmadi ('+SY_ST.err+'). Ilova keyinroq qayta urinadi.';
 let tab='main',selH=null,DAYS=45,first=true;
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -171,13 +199,13 @@ $('#n0').onclick=()=>{tab='task';render()};$('#n1').onclick=()=>{tab='main';rend
 $('#add').onclick=()=>tab==='task'?taskForm():form();$('#srt').onclick=()=>sortMenu();
 function menu(){
   const nt=TG?`<button id="nt1">Eslatmalar: sinov xabarini yuborish</button>${HS!=='unsupported'?`<button id="hs">${HS==='added'?'Asosiy ekranda bor ✓':'📲 Telefon asosiy ekraniga qoʻshish'}</button>`:''}`:`<button id="nt2">Bildirishnomalar: ${nPerm()}</button>`;
-  modal(`<h2>Sozlamalar</h2>${TG?`<div class="sub" id="ss" style="margin-top:6px">${syncTxt()}</div>`:''}<div class="mn" style="margin-top:8px">${nt}<button id="a1">Mavzu: ${S.set.theme==='dark'?'qorongʻi':'ochiq'} — almashtirish</button><button id="rp">Haftalik va oylik hisobot</button><button id="ex">Ma’lumotlarni eksport qilish</button><button id="im">Ma’lumotlarni import qilish</button><button id="a2">Namunaviy odatlarni qoʻshish</button><button id="a3" style="color:var(--rd)">Barcha ma’lumotlarni oʻchirish</button></div>${TG?'':'<div class="sub" style="margin-top:8px">Brauzerda eslatmalar faqat sahifa ochiq turganda keladi. Ishonchli eslatmalar uchun ilovani Telegram bot orqali oching.</div>'}<div class="row"><button class="bt g2" id="a0">Yopish</button></div>`,()=>{
+  modal(`<h2>Sozlamalar</h2>${TG?`<div class="sub" id="ss" style="margin-top:6px">${syncTxt()}</div><div class="sub" id="cs" style="margin-top:4px">${csTxt()}</div>`:''}<div class="mn" style="margin-top:8px">${nt}<button id="a1">Mavzu: ${S.set.theme==='dark'?'qorongʻi':'ochiq'} — almashtirish</button><button id="rp">Haftalik va oylik hisobot</button><button id="ex">Ma’lumotlarni eksport qilish</button><button id="im">Ma’lumotlarni import qilish</button><button id="a2">Namunaviy odatlarni qoʻshish</button><button id="a3" style="color:var(--rd)">Barcha ma’lumotlarni oʻchirish</button></div>${TG?'<div class="sub" style="margin-top:8px">Bot buyruqlari: /bugun — bugungi odatlar, /qaydlar — vazifalar.</div>':''}${TG?'':'<div class="sub" style="margin-top:8px">Brauzerda eslatmalar faqat sahifa ochiq turganda keladi. Ishonchli eslatmalar uchun ilovani Telegram bot orqali oching.</div>'}<div class="row"><button class="bt g2" id="a0">Yopish</button></div>`,()=>{
   $('#a0').onclick=close;$('#a1').onclick=()=>{S.set.theme=S.set.theme==='dark'?'light':'dark';S.set.themeSet=true;save();close();render()};
   if($('#nt1'))$('#nt1').onclick=testMsg;if($('#hs'))$('#hs').onclick=()=>{if(HS==='added')return;close();homeAdd()};
   if($('#nt2'))$('#nt2').onclick=async()=>{try{if('Notification' in window&&Notification.permission==='default')await Notification.requestPermission()}catch(e){}menu()};
   $('#rp').onclick=()=>{close();report()};$('#ex').onclick=exportDlg;$('#im').onclick=importDlg;
   $('#a2').onclick=()=>{seed();close();render()};
-  $('#a3').onclick=()=>cf('Hamma odat va tarix oʻchirilsinmi?',()=>{S={habits:[],logs:{},notes:{},tasks:[],sessions:[],set:S.set,timer:null};save();close();render()})})}
+  $('#a3').onclick=()=>cf('Hamma odat, qayd va tarix oʻchirilsinmi?'+(TG?' Bulutdagi nusxa ham oʻchadi.':''),()=>{S={habits:[],logs:{},notes:{},tasks:[],sessions:[],set:S.set,timer:null};save();close();render()})})}
 $('#mnu').onclick=menu;
 /* eksport / import */
 const bname=()=>'odatlar-zaxira-'+ds(today())+'.json';
@@ -536,7 +564,7 @@ function taskForm(id){
   <label>Muhimlik darajasi</label>${['u','i','l'].map(k=>`<button type="button" class="pk ${pri===k?'on':''}" data-pk="${k}"><b class="pq-${k}">${PL[k][0]}</b>${PL[k][1]}</button>`).join('')}
   <label class="tg"><input type="checkbox" id="tn" ${x.notify?'checked':''}> Bildirishnoma (sana va vaqt)</label>
   <div id="tdb" style="display:${x.notify?'block':'none'}"><div class="r2" style="margin-top:8px"><input type="date" id="td" value="${dd}"><input type="time" id="tmm" value="${tm}"></div>
-  <div class="sub" style="margin-top:6px">Eslatma ilova ochiq yoki fonda ishlab turganda keladi. Ilova butunlay yopiq boʻlsa, brauzer kafolat bermaydi.</div></div>
+  <div class="sub" style="margin-top:6px">${TG?'Vaqti kelganda bot Telegram chatingizga xabar yuboradi — ilova yopiq boʻlsa ham.':'Eslatma ilova ochiq yoki fonda ishlab turganda keladi. Ilova butunlay yopiq boʻlsa, brauzer kafolat bermaydi. Ishonchli eslatma uchun ilovani Telegram bot orqali oching.'}</div></div>
   ${id?`<label class="tg"><input type="checkbox" id="tdn" ${x.done?'checked':''}> Bajarilgan</label>`:''}
   <div id="te" class="sub" style="color:var(--rd);min-height:16px;margin-top:8px"></div>
   <div class="row"><button class="bt" id="ok">Saqlash</button>${id?'<button class="bt r" id="dl">Oʻchirish</button>':''}<button class="bt g2" id="cx">Bekor qilish</button></div>`,()=>{
@@ -556,7 +584,7 @@ setInterval(taskTick,15000);
   a.addEventListener('touchend',e=>{if(tab==='main'||$('#md .ov')||$('#fm .dv')||$('#dt .dv'))return;const dx=e.changedTouches[0].clientX-x0,dy=e.changedTouches[0].clientY-y0;
     if(Math.abs(dx)>70&&Math.abs(dy)<40){if(tab==='task'&&dx<0){tab='main';render()}else if(tab==='pomo'&&dx>0){tab='main';render()}}},{passive:true})})();
 let WL=null,WS='',WB=false;
-const wlMsg=()=>!S.timer||!S.timer.endAt?'':WS==='on'?'Ekran taymer davomida oʻchmaydi.':WS==='unsupported'?'Bu brauzer ekranni ochiq ushlab turishni qoʻllamaydi. Taymer ishlayotganda ekran oʻchib qolishi mumkin: telefon sozlamalarida ekran vaqtini uzaytiring.':WS==='fail'?'Ekranni ochiq ushlab turib boʻlmadi (ruxsat berilmadi yoki quvvat tejash rejimi yoqilgan). Ekran oʻchib qolishi mumkin.':'';
+const wlMsg=()=>!S.timer||!S.timer.endAt?'':WS==='on'?'Ekran taymer davomida oʻchmaydi.':TG&&(WS==='unsupported'||WS==='fail')?'Ekran oʻchsa yoki ilovani yopsangiz ham taymer davom etadi — tugaganda bot xabar yuboradi.':WS==='unsupported'?'Bu brauzer ekranni ochiq ushlab turishni qoʻllamaydi. Taymer ishlayotganda ekran oʻchib qolishi mumkin: telefon sozlamalarida ekran vaqtini uzaytiring.':WS==='fail'?'Ekranni ochiq ushlab turib boʻlmadi (ruxsat berilmadi yoki quvvat tejash rejimi yoqilgan). Ekran oʻchib qolishi mumkin.':'';
 const wlUpd=()=>{const e=$('#wl');if(e)e.textContent=wlMsg()};
 async function wakeOn(){if(WL||WB||document.visibilityState!=='visible')return;
   if(!('wakeLock' in navigator)){WS='unsupported';wlUpd();return}
@@ -567,15 +595,14 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 function vPomo(){
   const t=S.timer,hs=S.habits;
   if(!t){
-    if(!hs.length)return `<div class="empty">Avval Asosiy boʻlimda odat qoʻshing.</div>`;
-    if(!selH||!hs.find(x=>x.id===selH))selH=hs[0].id;const f=S.set.focus,b=S.set.brk,P=[25,40,60,90],B=[0,5,10,15];
-    return `<div class="pm"><label style="margin-top:4px">Odat</label><select id="sel">${hs.map(x=>`<option value="${x.id}" ${x.id===selH?'selected':''}>${esc(x.name)}</option>`).join('')}</select>
+    if(selH===null||(selH&&!hs.find(x=>x.id===selH)))selH=hs.length?hs[0].id:'';const f=S.set.focus,b=S.set.brk,P=[25,40,60,90],B=[0,5,10,15];
+    return `<div class="pm"><label style="margin-top:4px">Odat</label><select id="sel">${hs.map(x=>`<option value="${x.id}" ${x.id===selH?'selected':''}>${esc(x.name)}</option>`).join('')}<option value="" ${selH===''?'selected':''}>— Odatsiz (umumiy mashgʻulot)</option></select>
     <label>Mashgʻulot vaqti, daqiqa</label><div class="q" style="margin-top:0">${P.map(p=>`<button class="chip ${f===p?'on':''}" data-f="${p}">${p}</button>`).join('')}<input type="number" id="cf" min="1" max="300" value="${P.includes(f)?'':f}" placeholder="Oʻzim" style="width:90px;padding:6px 10px"></div>
     <label>Tanaffus, daqiqa</label><div class="q" style="margin-top:0">${B.map(p=>`<button class="chip ${b===p?'on':''}" data-b="${p}">${p}</button>`).join('')}<input type="number" id="cb" min="0" max="60" value="${B.includes(b)?'':b}" placeholder="Oʻzim" style="width:90px;padding:6px 10px"></div>
     <div class="big">${fmt(f*60)}</div><div class="bar"><i style="width:0"></i></div><div class="row" style="margin-top:0"><button class="bt" id="go">Boshlash</button></div></div>`;
   }
   const l=left(),run=!!t.endAt,h=S.habits.find(x=>x.id===t.hid);
-  return `<div class="pm"><div class="ph" style="margin-top:14px">${t.phase==='focus'?esc(h?h.name:''):'Tanaffus'}</div><div class="big" id="tt">${fmt(l)}</div><div class="bar"><i id="pb" style="width:${(1-l/t.total)*100}%"></i></div><div class="ph" style="margin:-12px 0 14px">${run?'Davom etmoqda':'Toʻxtatilgan'}</div><div class="ph" id="wl" style="margin:0 0 16px;font-size:12px;line-height:1.4">${wlMsg()}</div>
+  return `<div class="pm"><div class="ph" style="margin-top:14px">${t.phase==='focus'?(h?esc(h.name):'Mashgʻulot'):'Tanaffus'}</div><div class="big" id="tt">${fmt(l)}</div><div class="bar"><i id="pb" style="width:${(1-l/t.total)*100}%"></i></div><div class="ph" style="margin:-12px 0 14px">${run?'Davom etmoqda':'Toʻxtatilgan'}</div><div class="ph" id="wl" style="margin:0 0 16px;font-size:12px;line-height:1.4">${wlMsg()}</div>
   <div class="row" style="margin-top:0">${run?'<button class="bt g2" id="ps">Toʻxtatish</button>':'<button class="bt" id="rs">Davom ettirish</button>'}${t.phase==='focus'?'<button class="bt g2" id="fn">Yakunlash</button>':'<button class="bt g2" id="sk">Oʻtkazish</button>'}<button class="bt r" id="cn">Bekor qilish</button></div></div>`;
 }
 function startT(hid,phase,min){S.timer={hid,phase,total:min*60,endAt:Date.now()+min*60000,rem:min*60};save()}
@@ -587,9 +614,13 @@ function ding(m){if(TG)hap('warning');else sysNote(m);try{const a=new(window.Aud
   try{if(!TG&&navigator.vibrate)navigator.vibrate([200,100,200])}catch(e){}}
 function finish(auto){
   const t=S.timer;if(!t)return;
-  if(t.phase==='break'){S.timer=null;save();if(auto)ding('Tanaffus tugadi');render();return}
+  if(t.phase==='break'){S.timer=null;save();if(auto)ding('Tanaffus tugadi');render();
+    if(auto)modal(`<h2>Tanaffus tugadi</h2><div class="sub">Keyingi mashgʻulotni boshlaysizmi?</div><div class="row"><button class="bt" id="nx">Yana ${S.set.focus} daqiqa</button><button class="bt g2" id="x">Keyinroq</button></div>`,()=>{
+      $('#x').onclick=close;$('#nx').onclick=()=>{startT(t.hid&&S.habits.find(x=>x.id===t.hid)?t.hid:'','focus',S.set.focus);close();render()}});return}
   const mins=auto?Math.round(t.total/60):Math.round((t.total-left())/60);S.timer=null;save();if(auto)ding('Mashgʻulot tugadi. Natijani belgilang.');
-  const h=S.habits.find(x=>x.id===t.hid);render();if(mins<1||!h)return;
+  const h=S.habits.find(x=>x.id===t.hid);render();if(mins<1)return;
+  if(!h){modal(`<h2>${auto?'Mashgʻulot tugadi':'Mashgʻulot yakunlandi'}</h2><div class="sub">${mins} daqiqa diqqat bilan ishladingiz 👏</div><div class="row">${S.set.brk>0?'<button class="bt" id="sb">Tanaffus</button>':''}<button class="bt g2" id="sv">Yopish</button></div>`,()=>{
+    $('#sv').onclick=close;if($('#sb'))$('#sb').onclick=()=>{startT('','break',S.set.brk);close();render()}});return}
   const tu=h.unit==='daqiqa'||h.unit==='soat';
   modal(`<h2>${auto?'Mashgʻulot tugadi':'Mashgʻulotni yakunlash'}</h2><div class="sub">${esc(h.name)} — ${mins} daqiqa</div>${tu?`<label class="tg"><input type="checkbox" id="mk" checked> Bugungi natijaga ${mins} daqiqa qoʻshish</label>`:''}
   <div class="row"><button class="bt" id="sv">Saqlash</button>${S.set.brk>0?'<button class="bt g2" id="sb">Saqlash, tanaffus</button>':''}</div>`,()=>{
@@ -621,7 +652,7 @@ function bind(){
   v('#cn',()=>cf('Taymer bekor qilinsinmi? Vaqt saqlanmaydi.',()=>{S.timer=null;save();document.title='Odatlar';render()}));
 }
 let lastR='';setInterval(()=>{const n=new Date(),k=String(n.getHours()).padStart(2,'0')+':'+String(n.getMinutes()).padStart(2,'0')+ds(n);if(k===lastR)return;lastR=k;
-  S.habits.forEach(h=>{if(h.time&&k.startsWith(h.time)&&sched(h,n)&&!get(h,n))ding('Eslatma: '+h.name)})},15000);
+  S.habits.forEach(h=>{if(h.time&&k.startsWith(h.time)&&sched(h,n)&&!marked(h,n)){ding('Eslatma: '+h.name);if(TG)toast('⏰ Eslatma: '+h.name)}})},15000);
 /* Telegram: Orqaga tugmasi va asosiy ekranga qoʻshish */
 let HS=TG?'unknown':'unsupported',BB=null;
 function tgBack(){if(!tgv('6.1'))return;const on=!!($('#md .ov')||$('#fm .dv')||$('#rpv')||$('#dt .dv')||tab!=='main');if(on===BB)return;BB=on;try{on?TG.BackButton.show():TG.BackButton.hide()}catch(e){}}
@@ -638,10 +669,10 @@ if(TG){
       if(want){if(HS==='added')toast('Ilova allaqachon asosiy ekranda bor ✓');else setTimeout(homeAdd,400)}
       else if(HS==='missed'){let n=0;try{n=+localStorage.getItem('odatHS')||0;localStorage.setItem('odatHS',n+1)}catch(e){}if(n===1)hsTip()}})}catch(e){}}
   else HS='unsupported';
-  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')syncNow(false)});
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){syncNow(false);csPull(false)}else if(CS.t)csSend()});
   setInterval(()=>syncNow(false),300000);
 }else if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
-render();taskTick();if(S.timer&&S.timer.endAt&&left()<=0)finish(true);if(TG){syncNow(true);tgBack()}
+render();taskTick();if(S.timer&&S.timer.endAt&&left()<=0)finish(true);if(TG){syncNow(true);csPull(true);tgBack()}
 </script>
 </body>
 </html>

@@ -1,6 +1,12 @@
 [build]
-  publish = "."
+  publish = "public"
   functions = "netlify/functions"
 
 [functions]
   node_bundler = "esbuild"
+
+# Telegram ichidagi brauzer eski versiyani keshda saqlab qolmasligi uchun.
+[[headers]]
+  for = "/*"
+  [headers.values]
+    Cache-Control = "no-cache"
